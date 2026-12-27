@@ -48,6 +48,7 @@ jobs:
           }
 
       - name: Installer et connecter Tailscale
+        id: tailscale
         shell: powershell
         env:
           TS_AUTHKEY: ${{ secrets.TAILSCALE_AUTH_KEY }}
@@ -64,16 +65,18 @@ jobs:
           for ($i = 0; $i -lt 12; $i++) {
             Start-Sleep -Seconds 3
             $candidate = (& "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4 2>$null).Trim()
-            if ($candidate) { $tsIP = $candidate; break }
+            if ($candidate) { $tsIP = ($candidate -split "`r?`n")[0].Trim(); break }
           }
           if (-not $tsIP) { exit 1 }
+
+          "ip=$tsIP" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "TAILSCALE_IP=$tsIP" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Tailscale IP: $tsIP"
 
-      - name: Installer Firefox & Chrome
+      - name: Installer Firefox
         shell: powershell
         run: |
           winget install --id Mozilla.Firefox --silent --accept-source-agreements --accept-package-agreements --disable-interactivity -e
-          winget install --id Google.Chrome --silent --accept-source-agreements --accept-package-agreements --disable-interactivity -e
 
       - name: Maintenir la session RDP
         shell: powershell
@@ -88,6 +91,8 @@ jobs:
             "pause"
           ) | Set-Content -Path "C:\Users\Public\Desktop\Quitter_RDP.bat" -Force
 
+          Write-Host "Connexion RDP prete -> IP Tailscale : ${{ steps.tailscale.outputs.ip }}"
+
           $maxSeconds = 21000
           for ($elapsed = 0; $elapsed -lt $maxSeconds; $elapsed += 10) {
             if (Test-Path $stopFile) {
@@ -96,3 +101,20 @@ jobs:
             }
             Start-Sleep -Seconds 10
           }
+
+      - name: Afficher l'IP Tailscale de fin de session
+        if: always()
+        shell: powershell
+        run: |
+          $ip = $null
+          if (Test-Path "$env:ProgramFiles\Tailscale\tailscale.exe") {
+            $raw = (& "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4 2>$null)
+            if ($raw) { $ip = ($raw -split "`r?`n")[0].Trim() }
+          }
+          if (-not $ip) { $ip = "${{ steps.tailscale.outputs.ip }}" }
+          if (-not $ip) { $ip = "indisponible" }
+
+          Write-Host "========================================="
+          Write-Host "IP Tailscale de l'appareil : $ip"
+          Write-Host "Utilisateur RDP            : Neon"
+          Write-Host "========================================="
