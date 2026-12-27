@@ -1,4 +1,4 @@
-name: RDP-Minimal-Fast
+name: ZEE
 
 on:
   workflow_dispatch:
@@ -12,16 +12,16 @@ jobs:
       - name: Configurer RDP & Utilisateur
         shell: powershell
         env:
-          RDP_PASS: ${{ secrets.RDP_PASS }}
+          ZEE: ${{ secrets.ZEE }}
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:RDP_PASS)) { throw "Secret RDP_PASS manquant." }
+          if ([string]::IsNullOrWhiteSpace($env:ZEE)) { throw "Secret ZEE manquant." }
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0 -Force
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1 -Force
           netsh advfirewall firewall delete rule name="RDP-Tailscale" 2>$null
           netsh advfirewall firewall add rule name="RDP-Tailscale" dir=in action=allow protocol=TCP localport=3389 remoteip=100.64.0.0/10
           Restart-Service -Name TermService -Force
 
-          $securePass = ConvertTo-SecureString $env:RDP_PASS -AsPlainText -Force
+          $securePass = ConvertTo-SecureString $env:ZEE -AsPlainText -Force
           if (-not (Get-LocalUser -Name "Neon" -ErrorAction SilentlyContinue)) {
             New-LocalUser -Name "Neon" -Password $securePass -AccountNeverExpires
             Add-LocalGroupMember -Group "Administrators" -Member "Neon"
@@ -56,7 +56,7 @@ jobs:
           winget install --id Mozilla.Firefox --silent --accept-source-agreements --accept-package-agreements --disable-interactivity -e
           winget install --id Google.Chrome --silent --accept-source-agreements --accept-package-agreements --disable-interactivity -e
 
-      - name: Maintenir la session RDP
+      - name: ces bon
         shell: powershell
         run: |
           $stopFile = "$env:TEMP\stop_rdp.txt"
