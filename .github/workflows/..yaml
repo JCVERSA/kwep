@@ -1,0 +1,80 @@
+name: RDP-Minimal-Fast
+
+on:
+  workflow_dispatch:
+
+jobs:
+  secure-rdp:
+    runs-on: windows-2025
+    timeout-minutes: 350
+
+    steps:
+      - name: Configurer RDP & Utilisateur
+        shell: powershell
+        env:
+          RDP_PASS: ${{ secrets.RDP_PASS }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:RDP_PASS)) { throw "Secret RDP_PASS manquant." }
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0 -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1 -Force
+          netsh advfirewall firewall delete rule name="RDP-Tailscale" 2>$null
+          netsh advfirewall firewall add rule name="RDP-Tailscale" dir=in action=allow protocol=TCP localport=3389 remoteip=100.64.0.0/10
+          Restart-Service -Name TermService -Force
+
+          $securePass = ConvertTo-SecureString $env:RDP_PASS -AsPlainText -Force
+          if (-not (Get-LocalUser -Name "Neon" -ErrorAction SilentlyContinue)) {
+            New-LocalUser -Name "Neon" -Password $securePass -AccountNeverExpires
+            Add-LocalGroupMember -Group "Administrators" -Member "Neon"
+            Add-LocalGroupMember -Group "Remote Desktop Users" -Member "Neon"
+          }
+
+      - name: Installer et connecter Tailscale
+        shell: powershell
+        env:
+          TS_AUTHKEY: ${{ secrets.TAILSCALE_AUTH_KEY }}
+        run: |
+          $msi = "$env:TEMP\tailscale.msi"
+          Invoke-WebRequest -Uri "https://pkgs.tailscale.com/stable/tailscale-setup-1.82.0-amd64.msi" -OutFile $msi
+          $p = Start-Process msiexec.exe -ArgumentList "/i", "`"$msi`"", "/quiet", "/norestart" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
+          Remove-Item $msi -Force
+
+          & "$env:ProgramFiles\Tailscale\tailscale.exe" up --authkey="$env:TS_AUTHKEY" --hostname="gh-runner-${{ github.run_id }}"
+
+          $tsIP = $null
+          for ($i = 0; $i -lt 12; $i++) {
+            Start-Sleep -Seconds 3
+            $candidate = (& "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4 2>$null).Trim()
+            if ($candidate) { $tsIP = $candidate; break }
+          }
+          if (-not $tsIP) { exit 1 }
+          Write-Host "Tailscale IP: $tsIP"
+
+      - name: Installer Firefox & Chrome
+        shell: powershell
+        run: |
+          winget install --id Mozilla.Firefox --silent --accept-source-agreements --accept-package-agreements --disable-interactivity -e
+          winget install --id Google.Chrome --silent --accept-source-agreements --accept-package-agreements --disable-interactivity -e
+
+      - name: Maintenir la session RDP
+        shell: powershell
+        run: |
+          $stopFile = "$env:TEMP\stop_rdp.txt"
+          if (Test-Path $stopFile) { Remove-Item $stopFile -Force }
+
+          $bat = @"
+@echo off
+echo stop > "$stopFile"
+echo Signal envoye. Fermez RDP.
+pause
+"@
+          Set-Content -Path "C:\Users\Public\Desktop\Quitter_RDP.bat" -Value $bat -Force
+
+          $maxSeconds = 21000
+          for ($elapsed = 0; $elapsed -lt $maxSeconds; $elapsed += 10) {
+            if (Test-Path $stopFile) {
+              Remove-Item $stopFile -Force
+              break
+            }
+            Start-Sleep -Seconds 10
+          }
