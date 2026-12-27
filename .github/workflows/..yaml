@@ -1,4 +1,4 @@
-name: ZEE
+name: Re
 
 on:
   workflow_dispatch:
@@ -56,19 +56,18 @@ jobs:
           winget install --id Mozilla.Firefox --silent --accept-source-agreements --accept-package-agreements --disable-interactivity -e
           winget install --id Google.Chrome --silent --accept-source-agreements --accept-package-agreements --disable-interactivity -e
 
-      - name: ces bon
+      - name: Maintenir la session RDP
         shell: powershell
         run: |
           $stopFile = "$env:TEMP\stop_rdp.txt"
           if (Test-Path $stopFile) { Remove-Item $stopFile -Force }
 
-          $bat = @"
-@echo off
-echo stop > "$stopFile"
-echo Signal envoye. Fermez RDP.
-pause
-"@
-          Set-Content -Path "C:\Users\Public\Desktop\Quitter_RDP.bat" -Value $bat -Force
+          @(
+            "@echo off"
+            "echo stop > `"$stopFile`""
+            "echo Signal envoye. Fermez RDP."
+            "pause"
+          ) | Set-Content -Path "C:\Users\Public\Desktop\Quitter_RDP.bat" -Force
 
           $maxSeconds = 21000
           for ($elapsed = 0; $elapsed -lt $maxSeconds; $elapsed += 10) {
