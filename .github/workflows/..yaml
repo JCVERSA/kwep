@@ -1,4 +1,4 @@
-name: Re
+name: zeere
 
 on:
   workflow_dispatch:
@@ -9,23 +9,42 @@ jobs:
     timeout-minutes: 350
 
     steps:
-      - name: Configurer RDP & Utilisateur
+      - name: Configurer RDP & Utilisateur (mot de passe court autorisé)
         shell: powershell
         env:
           ZEE: ${{ secrets.ZEE }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:ZEE)) { throw "Secret ZEE manquant." }
+
           Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0 -Force
-          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1 -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 0 -Force
+
           netsh advfirewall firewall delete rule name="RDP-Tailscale" 2>$null
           netsh advfirewall firewall add rule name="RDP-Tailscale" dir=in action=allow protocol=TCP localport=3389 remoteip=100.64.0.0/10
           Restart-Service -Name TermService -Force
 
-          $securePass = ConvertTo-SecureString $env:ZEE -AsPlainText -Force
+          $tempPass = ConvertTo-SecureString "Tmp#Pass2026!" -AsPlainText -Force
           if (-not (Get-LocalUser -Name "Neon" -ErrorAction SilentlyContinue)) {
-            New-LocalUser -Name "Neon" -Password $securePass -AccountNeverExpires
-            Add-LocalGroupMember -Group "Administrators" -Member "Neon"
-            Add-LocalGroupMember -Group "Remote Desktop Users" -Member "Neon"
+            New-LocalUser -Name "Neon" -Password $tempPass -AccountNeverExpires -ErrorAction Stop
+          }
+          Add-LocalGroupMember -Group "Administrators" -Member "Neon" -ErrorAction SilentlyContinue
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member "Neon" -ErrorAction SilentlyContinue
+
+          $cfgPath = "$env:TEMP\secpol.cfg"
+          $dbPath  = "$env:TEMP\secpol.sdb"
+          secedit /export /cfg $cfgPath /areas SECURITYPOLICY | Out-Null
+
+          $content = Get-Content -Path $cfgPath -Raw
+          $content = $content -replace 'PasswordComplexity\s*=\s*\d+', 'PasswordComplexity = 0'
+          $content = $content -replace 'MinimumPasswordLength\s*=\s*\d+', 'MinimumPasswordLength = 0'
+          Set-Content -Path $cfgPath -Value $content -Encoding Unicode -Force
+
+          secedit /configure /db $dbPath /cfg $cfgPath /areas SECURITYPOLICY | Out-Null
+          Remove-Item -Path $cfgPath, $dbPath -Force -ErrorAction SilentlyContinue
+
+          $netOut = net user Neon "$env:ZEE" 2>&1
+          if ($LASTEXITCODE -ne 0) {
+            throw "Echec du changement de mot de passe via net user : $netOut"
           }
 
       - name: Installer et connecter Tailscale
